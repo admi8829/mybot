@@ -1,3 +1,15 @@
 name = "mybot"
-main = "worker.js"
+main = "index.js"
 compatibility_date = "2024-01-01"
+
+# 1. ሚስጥራዊ ቁጥሮች (Variables)
+[vars]
+BOT_TOKEN = "8547996623:AAHLrU5RRq4b3aRR65XaoTSGfUEgWp7VwMU"
+ADMIN_ID = "እዚህ ጋር ያንተን_ID_አስገባ"
+SERPER_API_KEY = "እዚህ ጋር የሰርፐር_KEY_አስገባ"
+
+# 2. የዳታቤዝ ግንኙነት (D1 Binding)
+[[d1_databases]]
+binding = "DB" # በኮዱ ውስጥ የጠቀስከው ስም
+database_name = "student_bot_db" # ዳታቤዝ ስትፈጥር የሰጠኸው ስም
+database_id = "እዚህ ጋር የዳታቤዝ_ID_አስገባ" # ከ D1 Settings ኮፒ አድርገህ አምጣው
