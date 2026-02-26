@@ -1,26 +1,21 @@
 import { Bot, InlineKeyboard, Keyboard, webhookCallback } from "grammy";
 
-/**
- * Cloudflare Worker Implementation
- */
-
 export default {
   async fetch(request, env) {
     if (request.method === "POST") {
       const bot = new Bot(env.BOT_TOKEN);
 
-      // --- 1. Localization Strings ---
+      // --- ቋንቋዎች (Localization) ---
       const strings = {
         en: {
           welcome: "Welcome! Please choose your language:",
           request_contact: "Please share your phone number to complete registration.",
           contact_button: "Share Phone Number 📱",
           search_searching: "🔍 Searching for answers...",
-          search_no_result: "❌ I couldn't find any relevant information.",
-          broadcast_prompt: "Please send the message (text, image, video, document, etc.) you want to broadcast.",
-          broadcast_done: "✅ Broadcast finished. Sent to {count} users.",
-          admin_only: "⚠️ This command is for admins only.",
-          reg_success: "✅ Registration successful! You can now ask any question."
+          search_no_result: "❌ No results found.",
+          broadcast_prompt: "Send the media/text you want to broadcast (Reply to this).",
+          broadcast_done: "✅ Sent to {count} users.",
+          reg_success: "✅ Registration successful!"
         },
         am: {
           welcome: "እንኳን ደህና መጡ! እባክዎን ቋንቋ ይምረጡ፦",
@@ -28,10 +23,9 @@ export default {
           contact_button: "ስልክ ቁጥር ያጋሩ 📱",
           search_searching: "🔍 በመፈለግ ላይ...",
           search_no_result: "❌ ምንም ውጤት አልተገኘም።",
-          broadcast_prompt: "እባክዎን ለሁሉም እንዲላክ የሚፈልጉትን መልዕክት (ጽሁፍ፣ ምስል፣ ቪዲዮ...) ይላኩ።",
-          broadcast_done: "✅ መልዕክቱ ለ {count} ተጠቃሚዎች ተልኳል።",
-          admin_only: "⚠️ ይህ ለአድሚን ብቻ የተፈቀደ ነው።",
-          reg_success: "✅ ምዝገባው ተጠናቋል። አሁን የሚፈልጉትን ጥያቄ መጠየቅ ይችላሉ።"
+          broadcast_prompt: "ለማስተላለፍ የሚፈልጉትን መረጃ ይላኩ (ለዚህ መልዕክት Reply ያድርጉ)።",
+          broadcast_done: "✅ ለ {count} ተጠቃሚዎች ተልኳል።",
+          reg_success: "✅ ምዝገባው ተጠናቋል!"
         },
         or: {
           welcome: "Baga nagaan dhuftan! Maaloo afaan keessan filadhaa:",
@@ -39,145 +33,92 @@ export default {
           contact_button: "Lakkoofsa Bilbilaa Qoodi 📱",
           search_searching: "🔍 Barbaadaa jira...",
           search_no_result: "❌ Oofni hin argamne.",
-          broadcast_prompt: "Maaloo ergaa hundaaf dabarsuu barbaaddan ergaa.",
-          broadcast_done: "✅ Ergaan gara namoota {count} tti ergameera.",
-          admin_only: "⚠️ Kun admin qofaaf.",
-          reg_success: "✅ Galmeen xumurameera. Amma gaaffii keessan gaafachuu dandeessu."
+          broadcast_prompt: "Ergaa dabarsuu barbaaddan ergaa.",
+          broadcast_done: "✅ Namoota {count} tti ergameera.",
+          reg_success: "✅ Galmeen xumurameera!"
         }
       };
 
-      // --- 2. Middleware: Fetch User Data ---
-      // This runs on every request to identify the user
-      const getUser = async (ctx) => {
-        try {
-          const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?")
-            .bind(ctx.from.id)
-            .run();
-          return user.results[0] || null;
-        } catch (e) {
-          return null;
-        }
+      // User Data አምጭ
+      const getUser = async (id) => {
+        const { results } = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).run();
+        return results[0] || null;
       };
 
-      // --- 3. Commands & Handlers ---
-
-      // /start Command
+      // /start ትዕዛዝ
       bot.command("start", async (ctx) => {
         const keyboard = new InlineKeyboard()
           .text("Amharic 🇪🇹", "lang_am")
           .text("Afan Oromo 🇪🇹", "lang_or")
           .text("English 🇺🇸", "lang_en");
-
         await ctx.reply(strings.en.welcome, { reply_markup: keyboard });
       });
 
-      // Handle Language Selection
+      // ቋንቋ ሲመረጥ
       bot.callbackQuery(/lang_(.+)/, async (ctx) => {
         const lang = ctx.match[1];
-        const userId = ctx.from.id;
-        const username = ctx.from.username || "Unknown";
-
-        // Save/Update user in D1
-        await env.DB.prepare(
-          "INSERT INTO users (id, username, language) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET language = EXCLUDED.language"
-        )
-          .bind(userId, username, lang)
-          .run();
-
-        const langStrings = strings[lang] || strings.en;
-        const contactKeyboard = new Keyboard()
-          .requestContact(langStrings.contact_button)
-          .oneTime()
-          .resized();
-
+        await env.DB.prepare("INSERT OR REPLACE INTO users (id, username, language) VALUES (?, ?, ?)")
+          .bind(ctx.from.id, ctx.from.username || "User", lang).run();
+        
+        const contactBtn = new Keyboard().requestContact(strings[lang].contact_button).oneTime().resized();
+        await ctx.reply(strings[lang].request_contact, { reply_markup: contactBtn });
         await ctx.answerCallbackQuery();
-        await ctx.reply(langStrings.request_contact, { reply_markup: contactKeyboard });
       });
 
-      // Handle Contact Sharing
+      // ስልክ ቁጥር ሲላክ
       bot.on("message:contact", async (ctx) => {
-        const phone = ctx.message.contact.phone_number;
-        const userId = ctx.from.id;
-
         await env.DB.prepare("UPDATE users SET phone_number = ? WHERE id = ?")
-          .bind(phone, userId)
-          .run();
-
-        const userData = await getUser(ctx);
-        const lang = userData?.language || "en";
-        await ctx.reply(strings[lang].reg_success, { reply_markup: { remove_keyboard: true } });
+          .bind(ctx.message.contact.phone_number, ctx.from.id).run();
+        const user = await getUser(ctx.from.id);
+        await ctx.reply(strings[user?.language || "en"].reg_success, { reply_markup: { remove_keyboard: true } });
       });
 
-      // Admin Broadcast Command
+      // Broadcast ትዕዛዝ
       bot.command("broadcast", async (ctx) => {
-        if (ctx.from.id.toString() !== env.ADMIN_ID) {
-          return ctx.reply(strings.en.admin_only);
-        }
-        await ctx.reply("📢 " + strings.en.broadcast_prompt + "\n\n(Tip: Reply to this message with any media or text)");
+        if (ctx.from.id.toString() !== env.ADMIN_ID) return;
+        await ctx.reply("📢 " + strings.en.broadcast_prompt);
       });
 
-      // --- 4. Main Message Handler (AI Search & Broadcast Execution) ---
+      // መልዕክቶችን ማስተናገጃ
       bot.on("message", async (ctx) => {
+        const user = await getUser(ctx.from.id);
+        const lang = user?.language || "en";
         const isAdmin = ctx.from.id.toString() === env.ADMIN_ID;
-        const userData = await getUser(ctx);
-        const lang = userData?.language || "en";
 
-        // A. Execution of Broadcast (If Admin replies to a broadcast prompt)
-        if (isAdmin && ctx.message.reply_to_message && ctx.message.reply_to_message.text.includes("broadcast")) {
+        // Broadcast አፈፃፀም
+        if (isAdmin && ctx.message.reply_to_message?.text?.includes("broadcast")) {
           const { results } = await env.DB.prepare("SELECT id FROM users").all();
           let count = 0;
-
-          for (const user of results) {
+          for (const u of results) {
             try {
-              // copyMessage sends any type of message (video, doc, sticker, text)
-              await ctx.api.copyMessage(user.id, ctx.chat.id, ctx.message.message_id);
+              await ctx.api.copyMessage(u.id, ctx.chat.id, ctx.message.message_id);
               count++;
-            } catch (e) {
-              console.log(`Failed to send to ${user.id}`);
-            }
+            } catch (e) {}
           }
           return ctx.reply(strings[lang].broadcast_done.replace("{count}", count));
         }
 
-        // B. AI Search (If user sends plain text)
+        // AI Search (Serper.dev)
         if (ctx.message.text && !ctx.message.text.startsWith("/")) {
-          const query = ctx.message.text;
           await ctx.reply(strings[lang].search_searching);
-
           try {
-            const searchResponse = await fetch("https://google.serper.dev/search", {
+            const res = await fetch("https://google.serper.dev/search", {
               method: "POST",
-              headers: {
-                "X-API-KEY": env.SERPER_API_KEY,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ q: query, gl: "et" }), // Search focused on Ethiopia
+              headers: { "X-API-KEY": env.SERPER_API_KEY, "Content-Type": "application/json" },
+              body: JSON.stringify({ q: ctx.message.text, gl: "et" })
             });
-
-            const data = await searchResponse.json();
-            
-            if (data.organic && data.organic.length > 0) {
-              // Take the top 3 results
-              let responseText = `🔍 **Search Results:**\n\n`;
-              data.organic.slice(0, 3).forEach((item, index) => {
-                responseText += `${index + 1}. *${item.title}*\n📖 ${item.snippet}\n🔗 [Read More](${item.link})\n\n`;
-              });
-              
-              await ctx.reply(responseText, { parse_mode: "Markdown", disable_web_page_preview: false });
-            } else {
-              await ctx.reply(strings[lang].search_no_result);
-            }
-          } catch (err) {
-            await ctx.reply("⚠️ Error connecting to search service. Please try again later.");
+            const data = await res.json();
+            const resultText = data.organic?.slice(0, 3).map(i => `📌 *${i.title}*\n📖 ${i.snippet}\n🔗 [Read More](${i.link})`).join("\n\n");
+            await ctx.reply(resultText || strings[lang].search_no_result, { parse_mode: "Markdown" });
+          } catch (e) {
+            await ctx.reply("Error occurred during search.");
           }
         }
       });
 
-      // Initialize Webhook
       return webhookCallback(bot, "cloudflare-workers")(request);
     }
-    
-    return new Response("Bot is active and running on Cloudflare Workers!");
-  },
+    return new Response("Bot is running!");
+  }
 };
-
+          
